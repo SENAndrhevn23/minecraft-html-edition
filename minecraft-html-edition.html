@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Minecraft: HTML EDITION</title>
+
+  <style>
+    html, body {
+      margin: 0;
+      overflow: hidden;
+      background: #87ceeb;
+      font-family: Arial, sans-serif;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #crosshair {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 20px;
+      height: 20px;
+      margin-left: -10px;
+      margin-top: -10px;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #crosshair::before,
+    #crosshair::after {
+      content: '';
+      position: absolute;
+      background: white;
+    }
+
+    #crosshair::before {
+      width: 2px;
+      height: 20px;
+      left: 9px;
+      top: 0;
+    }
+
+    #crosshair::after {
+      width: 20px;
+      height: 2px;
+      top: 9px;
+      left: 0;
+    }
+
+    #info {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      color: white;
+      background: rgba(0,0,0,0.6);
+      padding: 10px;
+      border-radius: 8px;
+      z-index: 10;
+      line-height: 1.6;
+      max-width: 320px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="info">
+  Click anywhere to lock mouse<br>
+  WASD = Move<br>
+  SPACE = Jump<br>
+  Left Click = Break Block<br>
+  Right Click = Place Block<br><br>
+  If textures do not appear, run using a local server.
+</div>
+
+<div id="crosshair"></div>
+
+<!-- Import map fixes the 'Failed to resolve module specifier three' error -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { PointerLockControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/PointerLockControls.js';
+
+  // Scene
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+
+  // Camera
+  const camera = new THREE.PerspectiveCamera(
+    75,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1000
+  );
+
+  // Renderer
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  document.body.appendChild(renderer.domElement);
+
+  // Lighting
+  const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+  scene.add(ambientLight);
+
+  const sunlight = new THREE.DirectionalLight(0xffffff, 1.6);
+  sunlight.position.set(20, 50, 20);
+  sunlight.castShadow = true;
+  scene.add(sunlight);
+
+  // Controls
+  const controls = new PointerLockControls(camera, document.body);
+  scene.add(controls.getObject());
+
+  document.body.addEventListener('click', () => {
+    controls.lock();
+  });
+
+  // Camera position
+  camera.position.set(0, 2, 5);
+
+  // Texture loader
+  const textureLoader = new THREE.TextureLoader();
+  textureLoader.setCrossOrigin('anonymous');
+
+  // Textures
+  // Full grass block texture
+  const grassTexture = textureLoader.load(
+    'https://static.wikia.nocookie.net/minecraft_gamepedia/images/2/20/Grass_Block_%28top_texture%29_JE1.png/revision/latest?cb=20200918171149'
+  );
+
+  const stoneTexture = textureLoader.load(
+    'https://p.novaskin.me/3227683066.png'
+  );
+
+  // Pixelated look
+  [grassTexture, stoneTexture].forEach(texture => {
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+  });
+
+  // Materials
+  const grassMaterial = new THREE.MeshStandardMaterial({
+    map: grassTexture,
+    roughness: 0.8,
+    metalness: 0.0
+  });
+
+  const stoneMaterial = new THREE.MeshStandardMaterial({
+    map: stoneTexture,
+    roughness: 0.9,
+    metalness: 0.0
+  });
+
+  // Geometry
+  const cubeGeometry = new THREE.BoxGeometry(1, 1, 1);
+
+  // Block storage
+  const blocks = [];
+
+  // Inventory system
+  let selectedBlockType = 'grass';
+
+  const inventory = {
+    grass: grassMaterial,
+    stone: stoneMaterial
+  };
+
+  function updateInventoryText() {
+    document.getElementById('info').innerHTML = `
+      Click anywhere to lock mouse<br>
+      WASD = Move<br>
+      SPACE = Jump<br>
+      Left Click = Break Block<br>
+      Right Click = Place Block<br>
+      1 = Grass Block<br>
+      2 = Stone Block<br><br>
+      Selected Block: <b>${selectedBlockType.toUpperCase()}</b><br><br>
+      World saves automatically
+    `;
+  }
+
+  updateInventoryText();
+
+  function addBlock(x, y, z, material, type = 'grass') {
+    const cube = new THREE.Mesh(cubeGeometry, material);
+
+    cube.position.set(x, y, z);
+    cube.castShadow = true;
+    cube.receiveShadow = true;
+
+    cube.userData.type = type;
+
+    scene.add(cube);
+    blocks.push(cube);
+
+    saveWorld();
+    return cube;
+  }
+
+  function saveWorld() {
+    const saveData = blocks.map(block => ({
+      x: block.position.x,
+      y: block.position.y,
+      z: block.position.z,
+      type: block.userData.type
+    }));
+
+    localStorage.setItem('voxelWorldSave', JSON.stringify(saveData));
+  }
+
+  function clearWorld() {
+    blocks.forEach(block => scene.remove(block));
+    blocks.length = 0;
+  }
+
+  function loadWorld() {
+    const saved = localStorage.getItem('voxelWorldSave');
+
+    if (!saved) {
+      generateDefaultWorld();
+      return;
+    }
+
+    clearWorld();
+
+    const saveData = JSON.parse(saved);
+
+    saveData.forEach(data => {
+      const material = data.type === 'stone'
+        ? stoneMaterial
+        : grassMaterial;
+
+      addBlock(data.x, data.y, data.z, material, data.type);
+    });
+  }
+
+  function generateDefaultWorld() {
+    for (let x = -WORLD_SIZE; x < WORLD_SIZE; x++) {
+      for (let z = -WORLD_SIZE; z < WORLD_SIZE; z++) {
+
+        addBlock(x, -1, z, grassMaterial, 'grass');
+
+        for (let y = -5; y < -1; y++) {
+          addBlock(x, y, z, stoneMaterial, 'stone');
+        }
+      }
+    }
+  }
+
+  // Generate flat voxel world
+  const WORLD_SIZE = 20;
+
+  loadWorld();
+
+  // Movement
+  const velocity = new THREE.Vector3();
+  const direction = new THREE.Vector3();
+
+  const keys = {
+    forward: false,
+    backward: false,
+    left: false,
+    right: false
+  };
+
+  let canJump = true;
+
+  document.addEventListener('keydown', (event) => {
+    switch (event.code) {
+      case 'KeyW':
+        keys.forward = true;
+        break;
+
+      case 'KeyS':
+        keys.backward = true;
+        break;
+
+      case 'KeyA':
+        keys.left = true;
+        break;
+
+      case 'KeyD':
+        keys.right = true;
+        break;
+
+      case 'Space':
+        if (canJump) {
+          velocity.y = 0.15;
+          canJump = false;
+        }
+        break;
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.code === 'Digit1') {
+      selectedBlockType = 'grass';
+      updateInventoryText();
+    }
+
+    if (event.code === 'Digit2') {
+      selectedBlockType = 'stone';
+      updateInventoryText();
+    }
+  });
+
+  document.addEventListener('keyup', (event) => {
+    switch (event.code) {
+      case 'KeyW':
+        keys.forward = false;
+        break;
+
+      case 'KeyS':
+        keys.backward = false;
+        break;
+
+      case 'KeyA':
+        keys.left = false;
+        break;
+
+      case 'KeyD':
+        keys.right = false;
+        break;
+    }
+  });
+
+  // Block interaction
+  const raycaster = new THREE.Raycaster();
+
+  function getBlockIntersection() {
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+    const intersects = raycaster.intersectObjects(blocks);
+
+    if (intersects.length > 0) {
+      return intersects[0];
+    }
+
+    return null;
+  }
+
+  window.addEventListener('mousedown', (event) => {
+    const hit = getBlockIntersection();
+
+    if (!hit) return;
+
+    // Break block
+    if (event.button === 0) {
+      scene.remove(hit.object);
+
+      const index = blocks.indexOf(hit.object);
+
+      if (index !== -1) {
+        blocks.splice(index, 1);
+        saveWorld();
+      }
+    }
+
+    // Place block
+    if (event.button === 2) {
+      const position = hit.point
+        .clone()
+        .add(hit.face.normal.clone().multiplyScalar(0.5));
+
+      const x = Math.round(position.x);
+      const y = Math.round(position.y);
+      const z = Math.round(position.z);
+
+      const material = inventory[selectedBlockType];
+
+      addBlock(x, y, z, material, selectedBlockType);
+    }
+  });
+
+  // Disable browser right-click menu
+  window.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+  });
+
+  // Animation loop
+  function animate() {
+    requestAnimationFrame(animate);
+
+    // Gravity
+    velocity.y -= 0.008;
+
+    // Direction
+    direction.z = Number(keys.forward) - Number(keys.backward);
+    direction.x = Number(keys.right) - Number(keys.left);
+    direction.normalize();
+
+    const speed = 0.08;
+
+    // Movement
+    if (keys.forward || keys.backward) {
+      controls.moveForward(direction.z * speed);
+    }
+
+    if (keys.left || keys.right) {
+      controls.moveRight(direction.x * speed);
+    }
+
+    // Vertical movement
+    camera.position.y += velocity.y;
+
+    // Ground collision
+    if (camera.position.y < 2) {
+      camera.position.y = 2;
+      velocity.y = 0;
+      canJump = true;
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  animate();
+
+  // Resize support
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Basic startup checks
+  console.log('Voxel world loaded successfully');
+  console.log('Blocks generated:', blocks.length);
+</script>
+
+</body>
+</html>
